@@ -82,7 +82,7 @@
       width: 360px;
       opacity: 0;
       pointer-events: none;
-      transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.15s;
+      transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1) 0.15s;
     }
     #historyPanel.visible {
       opacity: 1;
@@ -476,12 +476,12 @@
       mainPanel.style.margin = '0';
 
       // 2) 헤더 + 채팅 + 이전결과 버튼 단순 fade out
-      document.getElementById('header').style.transition = 'opacity 0.4s ease';
+      document.getElementById('header').style.transition = 'opacity 0.3s ease';
       document.getElementById('header').style.opacity = '0';
       document.getElementById('header').style.pointerEvents = 'none';
 
       const chatPanel = document.getElementById('chatPanel');
-      chatPanel.style.transition = 'opacity 0.4s ease';
+      chatPanel.style.transition = 'opacity 0.3s ease';
       chatPanel.style.opacity = '0';
       chatPanel.style.pointerEvents = 'none';
 
@@ -528,8 +528,9 @@
       if (!isHistoryOpen) return;
       isHistoryOpen = false;
 
-      // 1) 히스토리 패널 fade out
+      // 1) 히스토리 패널 빠르게 fade out (0.2s)
       const hp = document.getElementById('historyPanel');
+      hp.style.transition = 'opacity 0.2s ease';
       hp.classList.remove('visible');
 
       // 2) mainPanel을 저장해둔 원래 위치로 이동
@@ -540,11 +541,11 @@
       mainPanel.style.left = origPanelLeft + 'px';
 
       // 3) 채팅 + 헤더 fade in
-      chatPanel.style.transition = 'opacity 0.4s ease';
+      chatPanel.style.transition = 'opacity 0.3s ease';
       chatPanel.style.opacity = '1';
       chatPanel.style.pointerEvents = 'auto';
 
-      document.getElementById('header').style.transition = 'opacity 0.4s ease';
+      document.getElementById('header').style.transition = 'opacity 0.3s ease';
       document.getElementById('header').style.opacity = '1';
       document.getElementById('header').style.pointerEvents = 'auto';
 
@@ -565,7 +566,8 @@
         // transition 복원
         requestAnimationFrame(() => { mainPanel.style.transition = ''; });
 
-        // historyPanel 위치 초기화
+        // historyPanel 위치 초기화 + transition 복원
+        hp.style.transition = 'opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1) 0.15s';
         hp.style.left = 'auto';
         hp.style.width = '360px';
         hp.style.top = '57px';
