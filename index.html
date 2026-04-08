@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="ko">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AIP - 이전 결과 보기 POC</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background:
+        url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/></filter><rect width='200' height='200' filter='url(%23n)' opacity='0.07'/></svg>"),
+        linear-gradient(135deg, #ECE7F5, #E5E9F1);
+    }
+
+    .no-scrollbar { scrollbar-width: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+
+    /* Chip */
+    .chip {
+      display: inline-flex; align-items: center;
+      padding: 5px 14px; border-radius: 999px; font-size: 12px; font-weight: 500;
+      cursor: pointer; border: 1px solid #e2e8f0;
+      background: white; color: #374151;
+      transition: background 0.15s, border-color 0.15s; white-space: nowrap;
+    }
+    .chip:hover { background: #f5f3ff; border-color: #c4b5fd; }
+
+    /* AI bubble */
+    .bubble-ai {
+      background: rgba(255, 255, 255, 0.7); border-radius: 4px 16px 16px 16px;
+      padding: 18px 20px; font-size: 13px; color: #374151;
+      box-shadow: 0 2px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    /* User card */
+    .card-user {
+      background: white; border-radius: 16px;
+      padding: 16px 18px; font-size: 13px; color: #374151;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.07);
+    }
+
+    /* Page badge */
+    .page-num {
+      min-width: 22px; height: 22px;
+      background: transparent; color: #9ca3af;
+      font-size: 12px; font-weight: 500;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+
+    /* Outline */
+    .outline-section-header { font-size: 13px; font-weight: 700; color: #1f2937; padding: 12px 0 5px; }
+    .outline-item {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 8.5px 0; font-size: 13px; color: #4b5563;
+      transition: background 0.25s; border-radius: 4px;
+    }
+    .outline-item.chat-highlight { background: #ede8f6; box-shadow: 0 0 0 2px #7c3aed inset; border-radius: 6px; }
+    .outline-item.chat-highlight .page-num { background: #7c3aed; color: white; }
+
+    /* ===== 트랜지션 레이어 ===== */
+    #header, #chatPanel, #rightArea {
+      transition: opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1),
+                  transform 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* 패널 이동 */
+    #mainPanel {
+      transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1),
+                  width 0.5s cubic-bezier(0.4, 0, 0.2, 1),
+                  margin 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* 히스토리 패널 */
+    #historyPanel {
+      position: fixed;
+      right: 20px;
+      left: auto;
+      top: 57px;
+      bottom: 40px;
+      width: 360px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1) 0.15s;
+    }
+    #historyPanel.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    /* 히스토리 아이템 */
+    .history-item {
+      padding: 14px 16px;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: background 0.2s, box-shadow 0.2s;
+      border: 2px solid transparent;
+    }
+    .history-item:hover {
+      background: rgba(147, 92, 214, 0.04);
+    }
+    .history-item.active {
+      background: rgba(147, 92, 214, 0.06);
+      border-color: #935CD6;
+    }
+    .history-item .time-badge {
+      font-size: 11px; color: #9ca3af; font-weight: 500;
+    }
+    .history-item .page-count {
+      font-size: 11px; color: #935CD6; font-weight: 600;
+      background: rgba(147, 92, 214, 0.08);
+      padding: 2px 8px; border-radius: 99px;
+    }
+    .history-item .request-text {
+      font-size: 12.5px; color: #4b5563; line-height: 1.5;
+      display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* 버튼 트랜지션 */
+    .btn-fade-enter {
+      animation: btnFadeIn 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) forwards;
+    }
+    @keyframes btnFadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* 채팅 버블 등장 */
+    @keyframes bubbleAppear {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .bubble-appear { animation: bubbleAppear 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+
+    /* 패널 업데이트 펄스 */
+    @keyframes updatingPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+    .panel-updating { animation: updatingPulse 1.5s ease-in-out infinite; pointer-events: none; }
+
+    /* 패널 내용 전환 */
+    @keyframes contentSwap {
+      0% { opacity: 1; transform: translateY(0); }
+      40% { opacity: 0; transform: translateY(-8px); }
+      60% { opacity: 0; transform: translateY(8px); }
+      100% { opacity: 1; transform: translateY(0); }
+    }
+    .content-swap { animation: contentSwap 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+
+    /* 이전 결과 버튼 아이콘 */
+    .history-icon {
+      width: 16px; height: 16px;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+  </style>
+</head>
+
+<body class="h-screen overflow-hidden">
+
+  <!-- HEADER -->
+  <div id="header" class="flex items-center justify-between px-6 py-3 text-sm" style="background:transparent">
+    <button class="text-gray-500 hover:text-gray-800">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7" />
+      </svg>
+    </button>
+    <div class="flex items-center gap-8">
+      <span class="flex items-center gap-1.5" style="color: #7c3aed; font-weight: 600;">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
+        </svg>
+        내용 입력
+      </span>
+      <span class="flex items-center gap-1.5" style="color:#935CD6; font-weight: 700;">
+        <span class="w-5 h-5 rounded-full text-white text-xs flex items-center justify-center font-bold"
+          style="background:#935CD6">2</span>
+        기획·구성 확인
+      </span>
+      <span class="text-gray-400 flex items-center gap-1.5">
+        <span class="w-5 h-5 rounded-full border border-gray-300 text-xs text-gray-400 flex items-center justify-center">3</span>
+        세부 내용 확인
+      </span>
+    </div>
+    <div class="flex items-center gap-3">
+      <span class="text-sm text-gray-500 cursor-pointer hover:text-gray-700">한국어 ↓</span>
+      <div class="w-7 h-7 rounded-full bg-purple-500 flex items-center justify-center text-white text-xs font-bold cursor-pointer">이</div>
+    </div>
+  </div>
+
+  <!-- MAIN LAYOUT -->
+  <div id="mainLayout" class="flex h-[calc(100vh-45px)] gap-[60px] relative">
+
+    <!-- LEFT: CHAT -->
+    <div id="chatPanel" class="w-[45%] flex flex-col pl-[80px] pt-3 pb-8 h-full relative">
+      <div id="chatScrollArea" class="flex-1 flex flex-col overflow-y-auto no-scrollbar pr-2 relative">
+        <div id="chatMessages" class="flex flex-col gap-3 shrink-0">
+          <!-- 초기 메시지: 첫 생성 결과 -->
+          <div class="card-user max-w-[520px] ml-auto shrink-0"
+            style="background:#EFDFFF; border-radius:16px 4px 16px 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.08);">
+            <p class="leading-relaxed text-sm text-gray-700">AI 프레젠테이션의 미래에 대해 발표자료를 만들고 싶어</p>
+          </div>
+          <div class="bubble-ai max-w-[520px] shrink-0" data-version="1">
+            <p class="leading-relaxed text-sm text-gray-800 mb-3">핵심과 흐름을 파악할 수 있도록 기획과 구성을 설계했어요. 채팅으로 더 정교하게 다듬어 보세요.</p>
+            <p class="text-sm font-medium text-gray-700 mb-2">이런 것들을 바꿀 수 있어요:</p>
+            <ul class="space-y-1 text-sm text-gray-700">
+              <li>·「대상을 투자자로 바꿔주세요」</li>
+              <li>·「3페이지를 둘로 나눠주세요」</li>
+              <li>·「결론을 앞으로 옮겨주세요」</li>
+            </ul>
+          </div>
+
+          <!-- 2번째 수정 -->
+          <div class="card-user max-w-[520px] ml-auto shrink-0" style="margin-top:40px; background:#EFDFFF; border-radius:16px 4px 16px 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.08);">
+            <p class="leading-relaxed text-sm text-gray-700">대상을 투자자로 바꿔줘</p>
+          </div>
+          <div class="bubble-ai max-w-[520px] shrink-0" data-version="2">
+            <p class="leading-relaxed text-sm text-gray-800">대상을 투자자로 변경하고, 전체 흐름을 투자 관점에 맞게 재구성했어요.</p>
+          </div>
+
+          <!-- 3번째 수정 -->
+          <div class="card-user max-w-[520px] ml-auto shrink-0" style="margin-top:40px; background:#EFDFFF; border-radius:16px 4px 16px 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.08);">
+            <p class="leading-relaxed text-sm text-gray-700">3페이지를 둘로 나눠줘</p>
+          </div>
+          <div class="bubble-ai max-w-[520px] shrink-0" data-version="3">
+            <p class="leading-relaxed text-sm text-gray-800">3페이지를 둘로 나눴어요! 전체 11페이지로 구성됩니다.</p>
+          </div>
+
+          <!-- 4번째 수정 (현재 최신) -->
+          <div class="card-user max-w-[520px] ml-auto shrink-0" style="margin-top:40px; background:#EFDFFF; border-radius:16px 4px 16px 16px; box-shadow: 0 2px 4px rgba(0,0,0,0.08);">
+            <p class="leading-relaxed text-sm text-gray-700">결론을 앞으로 옮겨줘</p>
+          </div>
+          <div class="bubble-ai max-w-[520px] shrink-0" data-version="4">
+            <p class="leading-relaxed text-sm text-gray-800">결론을 3페이지로 옮기고, 나머지 흐름을 자연스럽게 재배치했어요.</p>
+          </div>
+        </div>
+        <div id="scrollSpacer" class="w-full shrink-0"></div>
+      </div>
+
+      <!-- Chips + input -->
+      <div class="flex flex-col gap-2 w-full shrink-0 mt-4">
+        <div class="flex flex-wrap gap-1.5">
+          <button class="chip" onclick="insertChip(this)">전체 흐름 다시 잡아줘</button>
+          <button class="chip" onclick="insertChip(this)">도입부를 더 강렬하게</button>
+          <button class="chip" onclick="insertChip(this)">3페이지를 둘로 나눠줘</button>
+          <button class="chip" onclick="insertChip(this)">대상을 바꾸고 싶어</button>
+        </div>
+        <div class="flex items-center gap-2 bg-white/40 border border-gray-200/80 rounded-2xl px-4 py-2.5 shadow-sm w-full">
+          <input id="chatInput" type="text" placeholder="더 완벽한 기획·구성을 위해 채팅으로 수정을 요청해 보세요."
+            class="flex-1 text-sm outline-none text-gray-700 placeholder-gray-400 bg-transparent" />
+          <button id="sendBtn"
+            class="w-10 h-10 rounded-full flex items-center justify-center flex-shrink-0 transition-transform active:scale-95"
+            style="background:#1a1729">
+            <svg class="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 16 16">
+              <path d="m2.7 8.606-1.245 3.111c-.558 1.395.905 2.745 2.31 2.13l9.887-4.322a1.653 1.653 0 0 0 0-3.05L3.765 2.152c-1.405-.614-2.868.736-2.31 2.131L2.7 7.394c.014.035.027.07.038.106H8a.5.5 0 1 1 0 1H2.738a1.639 1.639 0 0 1-1.038.106Z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT AREA (패널 + 히스토리) -->
+    <div id="rightArea" class="w-[55%] flex flex-col pl-3 pr-[80px] pt-3 pb-[40px] gap-3 min-h-0 relative">
+
+      <!-- 메인 패널 -->
+      <div id="mainPanel" class="flex-1 min-h-0 bg-white/30 rounded-2xl flex flex-col gap-3 p-5"
+        style="box-shadow: 0 20px 40px rgba(47,57,58,0.08);">
+
+        <!-- 패널 헤더 -->
+        <div class="flex items-center justify-between shrink-0">
+          <h2 class="text-base font-bold text-gray-900">기획 및 구성</h2>
+          <!-- 이전 결과 버튼 -->
+          <button id="historyBtn" onclick="openHistory()"
+            class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all"
+            style="background: rgba(255,255,255,0.3); color: #374151;"
+            onmouseover="this.style.background='rgba(255,255,255,0.5)'" onmouseout="this.style.background='rgba(255,255,255,0.3)'">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            이전 결과
+          </button>
+        </div>
+
+        <!-- 패널 콘텐츠 (스크롤 영역) -->
+        <div id="panelContent" class="flex-1 min-h-0 overflow-y-auto no-scrollbar flex flex-col gap-3">
+          <!-- L1 카드 -->
+          <div id="panelL1" class="bg-white/70 rounded-xl p-4 shrink-0" style="box-shadow: 0 2px 8px rgba(0,0,0,0.10);">
+            <div class="flex justify-between items-start">
+              <div class="space-y-[17px] flex-1">
+                <div class="flex items-baseline gap-4">
+                  <span class="text-xs text-gray-400 w-12 shrink-0">주제</span>
+                  <span id="l1Topic" class="text-sm text-gray-600">AI 프레젠테이션의 미래</span>
+                </div>
+                <div class="flex items-baseline gap-4">
+                  <span class="text-xs text-gray-400 w-12 shrink-0">목적</span>
+                  <span id="l1Purpose" class="text-sm text-gray-600">AI 기술이 프레젠테이션 방식을 어떻게 변화시킬지 이해하기</span>
+                </div>
+                <div class="flex items-baseline gap-4">
+                  <span class="text-xs text-gray-400 w-12 shrink-0">대상</span>
+                  <span id="l1Target" class="text-sm text-gray-600">투자자, 벤처 캐피탈리스트, 스타트업 대표</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- L2 아웃라인 카드 -->
+          <div id="outlineCard" class="bg-white/70 rounded-xl overflow-hidden flex" style="box-shadow: 0 2px 8px rgba(0,0,0,0.10);">
+            <div id="panelL2" class="flex-1 min-w-0 px-5 py-4">
+              <div class="outline-section-header">표지와 목차 1-2페이지</div>
+              <div class="outline-item" data-page="1"><span class="page-num">1</span><span>「AI 프레젠테이션의 미래」 표지</span></div>
+              <div class="outline-item" data-page="2"><span class="page-num">2</span><span>목차</span></div>
+
+              <div class="outline-section-header">결론 및 투자 포인트 3페이지</div>
+              <div class="outline-item" data-page="3"><span class="page-num">3</span><span>AI 프레젠테이션 시장의 핵심 투자 포인트와 성장 전망 — 결론 선제시</span></div>
+
+              <div class="outline-section-header">현재 프레젠테이션의 한계와 과제 4-5페이지</div>
+              <div class="outline-item" data-page="4"><span class="page-num">4</span><span>전통적 프레젠테이션 방식의 한계 — 과도한 시간 소모 및 일관성 부족</span></div>
+              <div class="outline-item" data-page="5"><span class="page-num">5</span><span>청중 참여도 저하 문제 — 단방향 전달로 인한 소통의 한계</span></div>
+
+              <div class="outline-section-header">AI 기술의 프레젠테이션 혁신 6-8페이지</div>
+              <div class="outline-item" data-page="6"><span class="page-num">6</span><span>AI 기반 콘텐츠 자동 생성 — 텍스트, 이미지, 데이터 시각화</span></div>
+              <div class="outline-item" data-page="7"><span class="page-num">7</span><span>개인화 및 적응형 프레젠테이션 — 투자자별 맞춤 콘텐츠</span></div>
+              <div class="outline-item" data-page="8"><span class="page-num">8</span><span>인터랙티브 피드백 시스템 — 실시간 청중 반응 분석</span></div>
+
+              <div class="outline-section-header">기술적 한계와 윤리적 고려 9-10페이지</div>
+              <div class="outline-item" data-page="9"><span class="page-num">9</span><span>기술적 한계 — 데이터 정확성, 문맥 이해 오류</span></div>
+              <div class="outline-item" data-page="10"><span class="page-num">10</span><span>윤리적 고려 — 저작권, 프라이버시, 신뢰도</span></div>
+
+              <div class="outline-section-header">실행 로드맵 11페이지</div>
+              <div class="outline-item" data-page="11"><span class="page-num">11</span><span>AI 프레젠테이션 도입 로드맵과 성공 요인</span></div>
+            </div>
+
+            <!-- Mini TOC -->
+            <div class="w-[185px] shrink-0 border-l border-gray-100 pt-4 px-3">
+              <p class="text-xs text-gray-300 font-semibold mb-3">목차</p>
+              <div class="flex flex-col gap-2.5">
+                <a class="text-xs text-gray-400 hover:text-purple-600 cursor-pointer leading-snug transition-colors" onclick="scrollToPage(1)">표지와 목차</a>
+                <a class="text-xs text-gray-400 hover:text-purple-600 cursor-pointer leading-snug transition-colors" onclick="scrollToPage(3)">결론 및 투자 포인트</a>
+                <a class="text-xs text-gray-400 hover:text-purple-600 cursor-pointer leading-snug transition-colors" onclick="scrollToPage(4)">현재 프레젠테이션의 과제</a>
+                <a class="text-xs text-gray-400 hover:text-purple-600 cursor-pointer leading-snug transition-colors" onclick="scrollToPage(6)">AI 기술의 혁신</a>
+                <a class="text-xs text-gray-400 hover:text-purple-600 cursor-pointer leading-snug transition-colors" onclick="scrollToPage(9)">기술적 한계와 윤리</a>
+                <a class="text-xs text-gray-400 hover:text-purple-600 cursor-pointer leading-snug transition-colors" onclick="scrollToPage(11)">실행 로드맵</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 하단 버튼 영역 -->
+        <div id="panelFooter" class="flex justify-end gap-2 shrink-0">
+          <button id="backBtn"
+            class="items-center justify-center text-sm font-semibold rounded-full transition-colors hidden"
+            style="background: white; border: 1.5px solid #d1d5db; color: #374151; width: 120px; height: 40px;"
+            onmouseover="this.style.background='#f9fafb'" onmouseout="this.style.background='white'"
+            onclick="closeHistory()">
+            돌아가기
+          </button>
+          <button id="confirmBtn"
+            class="items-center justify-center text-sm font-semibold rounded-full transition-colors hidden"
+            style="background:#1a1729; color: white; width: 200px; height: 40px;"
+            onmouseover="if(this.style.pointerEvents!=='none')this.style.background='#2d2449'" onmouseout="if(this.style.pointerEvents!=='none')this.style.background='#1a1729'"
+            onclick="confirmVersion()">
+            이 내용으로 확정하기
+          </button>
+          <button id="ctaBtn"
+            class="flex items-center justify-center text-white text-sm font-semibold rounded-full transition-colors"
+            style="background:#1a1729; width: 200px; height: 40px;"
+            onmouseover="this.style.background='#2d2449'" onmouseout="this.style.background='#1a1729'">
+            세부 내용 만들기
+          </button>
+        </div>
+      </div>
+
+      <!-- 히스토리 패널 (초기 숨김) -->
+      <div id="historyPanel" class="bg-white/30 rounded-2xl flex flex-col p-5"
+        style="box-shadow: 0 20px 40px rgba(47,57,58,0.08);">
+        <div class="flex items-center justify-between mb-4 shrink-0">
+          <h3 class="text-sm font-bold text-gray-900">이전 결과 내역</h3>
+          <button onclick="closeHistory()" class="text-gray-400 hover:text-gray-600 transition-colors p-1 rounded-lg hover:bg-gray-100/60">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+        <div id="historyList" class="flex-1 overflow-y-auto no-scrollbar flex flex-col gap-2">
+          <!-- JS로 동적 생성 -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ===== 히스토리 데이터 =====
+    const historyData = [
+      {
+        id: 4, time: '오후 2:34', pages: 11,
+        request: '결론을 앞으로 옮겨줘',
+        l1: { topic: 'AI 프레젠테이션의 미래', purpose: 'AI 기술이 프레젠테이션 방식을 어떻게 변화시킬지 이해하기', target: '투자자, 벤처 캐피탈리스트, 스타트업 대표' },
+        outline: [
+          { header: '표지와 목차 1-2페이지', items: [{ p: 1, t: '「AI 프레젠테이션의 미래」 표지' }, { p: 2, t: '목차' }] },
+          { header: '결론 및 투자 포인트 3페이지', items: [{ p: 3, t: 'AI 프레젠테이션 시장의 핵심 투자 포인트와 성장 전망 — 결론 선제시' }] },
+          { header: '현재 프레젠테이션의 한계와 과제 4-5페이지', items: [{ p: 4, t: '전통적 프레젠테이션 방식의 한계 — 과도한 시간 소모 및 일관성 부족' }, { p: 5, t: '청중 참여도 저하 문제 — 단방향 전달로 인한 소통의 한계' }] },
+          { header: 'AI 기술의 프레젠테이션 혁신 6-8페이지', items: [{ p: 6, t: 'AI 기반 콘텐츠 자동 생성 — 텍스트, 이미지, 데이터 시각화' }, { p: 7, t: '개인화 및 적응형 프레젠테이션 — 투자자별 맞춤 콘텐츠' }, { p: 8, t: '인터랙티브 피드백 시스템 — 실시간 청중 반응 분석' }] },
+          { header: '기술적 한계와 윤리적 고려 9-10페이지', items: [{ p: 9, t: '기술적 한계 — 데이터 정확성, 문맥 이해 오류' }, { p: 10, t: '윤리적 고려 — 저작권, 프라이버시, 신뢰도' }] },
+          { header: '실행 로드맵 11페이지', items: [{ p: 11, t: 'AI 프레젠테이션 도입 로드맵과 성공 요인' }] }
+        ]
+      },
+      {
+        id: 3, time: '오후 2:28', pages: 11,
+        request: '3페이지를 둘로 나눠줘',
+        l1: { topic: 'AI 프레젠테이션의 미래', purpose: 'AI 기술이 프레젠테이션 방식을 어떻게 변화시킬지 이해하기', target: '투자자, 벤처 캐피탈리스트, 스타트업 대표' },
+        outline: [
+          { header: '표지와 목차 1-2페이지', items: [{ p: 1, t: '「AI 프레젠테이션의 미래」 표지' }, { p: 2, t: '목차' }] },
+          { header: '현재 프레젠테이션의 한계와 과제 3-5페이지', items: [{ p: 3, t: '전통적 프레젠테이션 방식의 한계 — 과도한 시간 소모 및 일관성 부족' }, { p: 4, t: '청중 참여도 저하 문제 — 단방향 전달로 인한 소통의 한계' }, { p: 5, t: '기획자와 커뮤니케이션 담당자가 직면한 효율성 문제' }] },
+          { header: 'AI 기술의 프레젠테이션 혁신 6-8페이지', items: [{ p: 6, t: 'AI 기반 콘텐츠 자동 생성 — 텍스트, 이미지, 시각화' }, { p: 7, t: '개인화 및 적응형 프레젠테이션 — 투자자별 맞춤' }, { p: 8, t: '인터랙티브 피드백 — 실시간 청중 반응 분석' }] },
+          { header: '기술적 한계와 윤리 9-10페이지', items: [{ p: 9, t: '기술적 한계 — 정확성, 문맥 오류' }, { p: 10, t: '윤리적 고려 — 저작권, 프라이버시' }] },
+          { header: '미래 전망 및 실행 전략 11페이지', items: [{ p: 11, t: '도입 로드맵과 성공 요인' }] }
+        ]
+      },
+      {
+        id: 2, time: '오후 2:21', pages: 10,
+        request: '대상을 투자자로 바꿔줘',
+        l1: { topic: 'AI 프레젠테이션의 미래', purpose: 'AI 기술이 프레젠테이션 방식을 어떻게 변화시킬지 이해하기', target: '투자자, 벤처 캐피탈리스트, 스타트업 대표' },
+        outline: [
+          { header: '표지와 목차 1-2페이지', items: [{ p: 1, t: '「AI 프레젠테이션의 미래」 표지' }, { p: 2, t: '목차' }] },
+          { header: '현재 프레젠테이션의 과제 3-4페이지', items: [{ p: 3, t: '전통적 프레젠테이션 방식의 한계 — 시간 소모, 일관성 부족' }, { p: 4, t: '투자자 대상 커뮤니케이션의 주요 문제점' }] },
+          { header: 'AI 기술의 프레젠테이션 혁신 5-7페이지', items: [{ p: 5, t: 'AI 기반 콘텐츠 자동 생성' }, { p: 6, t: '투자자별 개인화 프레젠테이션' }, { p: 7, t: '인터랙티브 피드백 시스템' }] },
+          { header: '기술적 한계와 윤리 8-9페이지', items: [{ p: 8, t: '기술적 한계 — 정확성, 문맥 오류' }, { p: 9, t: '윤리적 고려사항' }] },
+          { header: '미래 전망 및 실행 전략 10페이지', items: [{ p: 10, t: '도입 로드맵과 성공 요인' }] }
+        ]
+      },
+      {
+        id: 1, time: '오후 2:15', pages: 10,
+        request: 'AI 프레젠테이션의 미래에 대해 발표자료를 만들고 싶어',
+        l1: { topic: 'AI 프레젠테이션의 미래', purpose: 'AI 기술이 프레젠테이션 방식을 어떻게 변화시킬지 이해하기', target: '프레젠테이션 기획자, 기업 커뮤니케이션 담당자, 교육자' },
+        outline: [
+          { header: '표지와 목차 1-2페이지', items: [{ p: 1, t: '「AI 프레젠테이션의 미래」 표지' }, { p: 2, t: '목차' }] },
+          { header: '현재 프레젠테이션의 과제 3-4페이지', items: [{ p: 3, t: '전통적 프레젠테이션 방식의 한계 — 시간 소모, 일관성 부족, 청중 참여도 저하' }, { p: 4, t: '기획자와 담당자가 직면한 문제점 — 콘텐츠 제작 난제, 개인화 어려움' }] },
+          { header: 'AI 기술의 프레젠테이션 혁신 5-7페이지', items: [{ p: 5, t: 'AI 기반 콘텐츠 생성 및 자동화' }, { p: 6, t: '개인화 및 적응형 프레젠테이션' }, { p: 7, t: '인터랙티브 및 스마트 피드백 시스템' }] },
+          { header: '기술적 한계와 윤리적 고려사항 8-9페이지', items: [{ p: 8, t: '기술적 한계 — 데이터 정확성, 문맥 이해 오류' }, { p: 9, t: '윤리적 고려 — 저작권, 프라이버시, 신뢰도' }] },
+          { header: '미래 전망 및 실행 전략 10페이지', items: [{ p: 10, t: 'AI 프레젠테이션의 발전 방향과 실행 로드맵' }] }
+        ]
+      }
+    ];
+
+    let isHistoryOpen = false;
+    let currentVersion = 4;         // 현재 채팅에서 보고 있는 최신 버전
+    let selectedHistoryVersion = 4;  // 히스토리 모드에서 선택한 버전
+    let entryVersion = 4;            // 히스토리 진입 시점의 버전
+    let origPanelLeft = 0;           // 히스토리 진입 전 mainPanel의 원래 left
+
+    // ===== 히스토리 열기 =====
+    function openHistory() {
+      if (isHistoryOpen) return;
+      isHistoryOpen = true;
+      entryVersion = currentVersion;
+      selectedHistoryVersion = currentVersion;
+
+      // 0) mainPanel 위치·크기 측정 (모든 변경 전)
+      const mainPanel = document.getElementById('mainPanel');
+      const panelRect = mainPanel.getBoundingClientRect();
+      const panelW = Math.round(panelRect.width);
+      const panelH = Math.round(panelRect.height);
+      const panelTop = Math.round(panelRect.top);
+      const panelLeft = Math.round(panelRect.left);
+
+      // 원래 위치 저장 + 목표 X: 화면 정중앙
+      origPanelLeft = panelLeft;
+      const targetLeft = Math.round((window.innerWidth - panelW) / 2);
+
+      // 1) mainPanel을 fixed로 떼어내기 (현재 위치 그대로)
+      mainPanel.style.position = 'fixed';
+      mainPanel.style.top = panelTop + 'px';
+      mainPanel.style.left = panelLeft + 'px';
+      mainPanel.style.width = panelW + 'px';
+      mainPanel.style.height = panelH + 'px';
+      mainPanel.style.zIndex = '10';
+      mainPanel.style.margin = '0';
+
+      // 2) 헤더 + 채팅 + 이전결과 버튼 단순 fade out
+      document.getElementById('header').style.transition = 'opacity 0.4s ease';
+      document.getElementById('header').style.opacity = '0';
+      document.getElementById('header').style.pointerEvents = 'none';
+
+      const chatPanel = document.getElementById('chatPanel');
+      chatPanel.style.transition = 'opacity 0.4s ease';
+      chatPanel.style.opacity = '0';
+      chatPanel.style.pointerEvents = 'none';
+
+      document.getElementById('historyBtn').style.transition = 'opacity 0.3s ease';
+      document.getElementById('historyBtn').style.opacity = '0';
+      document.getElementById('historyBtn').style.pointerEvents = 'none';
+
+      // 3) mainPanel → 화면 중앙으로 부드럽게 이동
+      requestAnimationFrame(() => {
+        mainPanel.style.transition = 'left 0.5s cubic-bezier(0.4,0,0.2,1)';
+        mainPanel.style.left = targetLeft + 'px';
+      });
+
+      // 4) 하단 버튼 전환: 세부내용만들기 숨기고 → 돌아가기 + 확정하기 노출
+      document.getElementById('ctaBtn').style.display = 'none';
+      setTimeout(() => {
+        const backBtn = document.getElementById('backBtn');
+        backBtn.style.display = 'flex';
+        backBtn.classList.add('btn-fade-enter');
+        const confirmBtn = document.getElementById('confirmBtn');
+        confirmBtn.style.display = 'flex';
+        confirmBtn.classList.add('btn-fade-enter');
+        updateConfirmBtnState();
+      }, 200);
+
+      // 5) 히스토리 패널: mainPanel 중앙 도착 기준 오른쪽 + 24px gap
+      const hp = document.getElementById('historyPanel');
+      const histLeft = targetLeft + panelW + 24;
+      const availW = window.innerWidth - histLeft - 20;
+      const finalHistW = Math.min(360, Math.max(240, availW));
+      hp.style.left = histLeft + 'px';
+      hp.style.right = '20px';
+      hp.style.width = finalHistW + 'px';
+      hp.style.top = (panelTop + 24) + 'px';
+      hp.style.bottom = (window.innerHeight - panelTop - panelH + 24) + 'px';
+      renderHistoryList();
+      setTimeout(() => {
+        hp.classList.add('visible');
+      }, 300);
+    }
+
+    // ===== 히스토리 닫기 =====
+    function closeHistory() {
+      if (!isHistoryOpen) return;
+      isHistoryOpen = false;
+
+      // 1) 히스토리 패널 fade out
+      const hp = document.getElementById('historyPanel');
+      hp.classList.remove('visible');
+
+      // 2) mainPanel을 저장해둔 원래 위치로 이동
+      const mainPanel = document.getElementById('mainPanel');
+      const chatPanel = document.getElementById('chatPanel');
+
+      mainPanel.style.transition = 'left 0.5s cubic-bezier(0.4,0,0.2,1)';
+      mainPanel.style.left = origPanelLeft + 'px';
+
+      // 3) 채팅 + 헤더 fade in
+      chatPanel.style.transition = 'opacity 0.4s ease';
+      chatPanel.style.opacity = '1';
+      chatPanel.style.pointerEvents = 'auto';
+
+      document.getElementById('header').style.transition = 'opacity 0.4s ease';
+      document.getElementById('header').style.opacity = '1';
+      document.getElementById('header').style.pointerEvents = 'auto';
+
+      document.getElementById('historyBtn').style.transition = 'opacity 0.3s ease';
+      document.getElementById('historyBtn').style.opacity = '1';
+      document.getElementById('historyBtn').style.pointerEvents = 'auto';
+
+      // 4) 이동 완료 후 transition 끄고 fixed 해제 (바운스 방지)
+      setTimeout(() => {
+        mainPanel.style.transition = 'none';
+        mainPanel.style.position = '';
+        mainPanel.style.top = '';
+        mainPanel.style.left = '';
+        mainPanel.style.width = '';
+        mainPanel.style.height = '';
+        mainPanel.style.zIndex = '';
+        mainPanel.style.margin = '';
+        // transition 복원
+        requestAnimationFrame(() => { mainPanel.style.transition = ''; });
+
+        // historyPanel 위치 초기화
+        hp.style.left = 'auto';
+        hp.style.width = '360px';
+        hp.style.top = '57px';
+        hp.style.bottom = '40px';
+      }, 550);
+
+      // 이전 결과 버튼 복구
+      document.getElementById('historyBtn').style.opacity = '1';
+      document.getElementById('historyBtn').style.pointerEvents = 'auto';
+
+      // 돌아가기 + 확정 버튼 숨기고 세부내용만들기 복원
+      const backBtn = document.getElementById('backBtn');
+      backBtn.style.display = 'none';
+      backBtn.classList.remove('btn-fade-enter');
+      const confirmBtn = document.getElementById('confirmBtn');
+      confirmBtn.style.display = 'none';
+      confirmBtn.classList.remove('btn-fade-enter');
+      document.getElementById('ctaBtn').style.display = 'flex';
+
+      // 현재 버전 패널로 복원 (이전에 선택한 버전이 아닌, 확정된 버전)
+      loadVersionToPanel(currentVersion);
+    }
+
+    // ===== 히스토리 리스트 렌더 =====
+    function renderHistoryList() {
+      const list = document.getElementById('historyList');
+      list.innerHTML = '';
+      historyData.forEach(item => {
+        const div = document.createElement('div');
+        div.className = `history-item${item.id === selectedHistoryVersion ? ' active' : ''}`;
+        div.onclick = () => selectHistoryItem(item.id);
+        div.innerHTML = `
+          <div class="flex items-center justify-between mb-2">
+            <span class="time-badge">${item.time}</span>
+            <span class="page-count">${item.pages}페이지</span>
+          </div>
+          <p class="request-text">${item.request}</p>
+        `;
+        list.appendChild(div);
+      });
+    }
+
+    // ===== 히스토리 항목 선택 =====
+    function selectHistoryItem(versionId) {
+      selectedHistoryVersion = versionId;
+
+      // 리스트 active 상태 갱신
+      document.querySelectorAll('.history-item').forEach((el, i) => {
+        el.classList.toggle('active', historyData[i].id === versionId);
+      });
+
+      // 패널 내용 교체 (swap 애니메이션)
+      const content = document.getElementById('panelContent');
+      content.classList.add('content-swap');
+      setTimeout(() => {
+        loadVersionToPanel(versionId);
+      }, 200);
+      setTimeout(() => {
+        content.classList.remove('content-swap');
+      }, 500);
+
+      // 확정 버튼 상태
+      updateConfirmBtnState();
+
+      // 채팅 스크롤 이동 (해당 버전 버블로)
+      const bubble = document.querySelector(`.bubble-ai[data-version="${versionId}"]`);
+      if (bubble) {
+        const scrollArea = document.getElementById('chatScrollArea');
+        scrollArea.scrollTo({ top: bubble.offsetTop - 16, behavior: 'smooth' });
+      }
+    }
+
+    // ===== 패널에 버전 데이터 로드 =====
+    function loadVersionToPanel(versionId) {
+      const ver = historyData.find(v => v.id === versionId);
+      if (!ver) return;
+
+      // L1
+      document.getElementById('l1Topic').textContent = ver.l1.topic;
+      document.getElementById('l1Purpose').textContent = ver.l1.purpose;
+      document.getElementById('l1Target').textContent = ver.l1.target;
+
+      // L2
+      const l2 = document.getElementById('panelL2');
+      let html = '';
+      ver.outline.forEach(section => {
+        html += `<div class="outline-section-header">${section.header}</div>`;
+        section.items.forEach(item => {
+          html += `<div class="outline-item" data-page="${item.p}"><span class="page-num">${item.p}</span><span>${item.t}</span></div>`;
+        });
+      });
+      l2.innerHTML = html;
+    }
+
+    // ===== 확정 버튼 상태 =====
+    function updateConfirmBtnState() {
+      const btn = document.getElementById('confirmBtn');
+      if (selectedHistoryVersion === entryVersion) {
+        btn.style.opacity = '0.4';
+        btn.style.pointerEvents = 'none';
+      } else {
+        btn.style.opacity = '1';
+        btn.style.pointerEvents = 'auto';
+      }
+    }
+
+    // ===== 이 내용으로 확정하기 =====
+    function confirmVersion() {
+      if (selectedHistoryVersion === entryVersion) return;
+      currentVersion = selectedHistoryVersion;
+
+      // 확정 피드백: 버튼 텍스트 잠시 변경
+      const btn = document.getElementById('confirmBtn');
+      const orig = btn.textContent;
+      btn.textContent = '확정되었어요!';
+      btn.style.background = '#935CD6';
+      btn.style.color = 'white';
+      btn.style.borderColor = '#935CD6';
+
+      setTimeout(() => {
+        btn.textContent = orig;
+        btn.style.background = '#1a1729';
+        btn.style.color = 'white';
+        btn.style.borderColor = 'transparent';
+        closeHistory();
+      }, 800);
+    }
+
+    // ===== 기본 기능 =====
+    function clearHL() {
+      document.querySelectorAll('.outline-item').forEach(e => e.classList.remove('chat-highlight'));
+    }
+    function insertChip(el) {
+      const inp = document.getElementById('chatInput');
+      inp.value = el.textContent.trim();
+      clearHL();
+      inp.focus();
+    }
+    function scrollToPage(n) {
+      const el = document.querySelector(`.outline-item[data-page="${n}"]`);
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  </script>
+</body>
+
+</html>
